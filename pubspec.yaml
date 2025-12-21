@@ -1,0 +1,49 @@
+name: blood_bridge
+description: "A blood donation connector app using Flutter and Firebase."
+publish_to: 'none'
+
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.10.4
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+  # Firebase
+  firebase_core: ^3.6.0
+  firebase_auth: ^5.3.1
+  cloud_firestore: ^5.4.4
+  # firebase_database: any  # Agar Realtime Database use karna chahe toh uncomment kar
+
+  # Google Sign In
+  google_sign_in: ^6.2.1
+
+  # Location & Maps
+  geolocator: ^10.1.0
+  google_maps_flutter: ^2.5.3
+
+  # Local Storage (Hive)
+  hive: ^2.2.3
+  hive_flutter: ^1.1.0
+
+  # HTTP for OneSignal notification (client side)
+  http: ^1.1.2
+
+  # Push Notifications
+  onesignal_flutter: ^5.3.5
+
+  # Icons
+  cupertino_icons: ^1.0.8
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
+
+  assets:
+    - assets/Google-logo.jpg

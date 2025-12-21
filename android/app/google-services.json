@@ -1,0 +1,39 @@
+{
+  "project_info": {
+    "project_number": "890961665958",
+    "project_id": "bloodbridge-2c5ad",
+    "storage_bucket": "bloodbridge-2c5ad.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:890961665958:android:7fbb12630f1bec6a2ff967",
+        "android_client_info": {
+          "package_name": "com.example.blood_bridge"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "890961665958-4naborp4iqq1l5314qn7kg3bfrkovjg3.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAilCPmKAuvvjkTkvmdgHUAwQM0fDpNAsY"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "890961665958-4naborp4iqq1l5314qn7kg3bfrkovjg3.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
