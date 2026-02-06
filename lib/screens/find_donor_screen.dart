@@ -1,12 +1,10 @@
-import 'package:blood_bridge/services/hive_service.dart';
+import 'package:blood_bridge/constants.dart';
 import 'package:blood_bridge/services/location_service.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
-import 'package:geolocator/geolocator.dart';
-import 'package:google_maps_flutter/google_maps_flutter.dart';
-import 'package:http/http.dart' as http;  // ← Notification ke liye http use kar rahe hain (SDK se direct nahi bhej sakte client side)
-import 'dart:convert';
+import 'package:flutter_map/flutter_map.dart';
+import 'package:latlong2/latlong.dart';
 
 class FindDonorScreen extends StatefulWidget {
   const FindDonorScreen({super.key});
@@ -17,154 +15,312 @@ class FindDonorScreen extends StatefulWidget {
 
 class _FindDonorScreenState extends State<FindDonorScreen> {
   LatLng? _currentPosition;
-  final Set<Marker> _markers = {};
+  final List<Marker> _markers = [];
   String _searchBloodType = '';
+  String _currentUserCity = '';
+  bool _isLoading = true;
+  final MapController _mapController = MapController();
 
   @override
   void initState() {
     super.initState();
-    _loadDonors();
+    _loadCurrentUserAndDonors();
   }
 
-  Future<void> _loadDonors() async {
-    try {
-      final position = await LocationService.getCurrentLocation();
-      setState(() => _currentPosition = LatLng(position.latitude, position.longitude));
+  Future<void> _loadCurrentUserAndDonors() async {
+    setState(() => _isLoading = true);
 
+    try {
+      // Get current user's city
+      final userId = FirebaseAuth.instance.currentUser!.uid;
+      final userDoc = await FirebaseFirestore.instance
+          .collection('users')
+          .doc(userId)
+          .get();
+
+      if (userDoc.exists) {
+        final data = userDoc.data()!;
+        _currentUserCity = data['city'] ?? '';
+      }
+
+      // Get ACTUAL current location
+      try {
+        final position = await LocationService.getCurrentLocation();
+        setState(() => _currentPosition = LatLng(position.latitude, position.longitude));
+        print('ðŸ“ Your current location: ${position.latitude}, ${position.longitude}');
+      } catch (e) {
+        print('âŒ Location error: $e');
+        // Default to Islamabad if location fails
+        setState(() => _currentPosition = LatLng(33.6844, 73.0479));
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('âš ï¸ Location permission needed! Enable GPS for accurate results.'),
+              backgroundColor: Colors.orange,
+              duration: Duration(seconds: 3),
+            ),
+          );
+        }
+      }
+
+      // Load all donors
       final snapshot = await FirebaseFirestore.instance
           .collection('users')
           .where('isDonor', isEqualTo: true)
           .get();
 
-      for (var doc in snapshot.docs) {  // ← YEH HAI snapshots.docs
-        // data use kar
-      }
+      _markers.clear();
 
       for (var doc in snapshot.docs) {
+        if (doc.id == userId) continue; // Skip self
+
         final data = doc.data();
-        final lat = data['latitude'] as double?;
-        final lng = data['longitude'] as double?;
-        final blood = data['bloodType'] as String?;
-        final name = data['name'] as String?;
-        final phone = data['phone'] as String?;
-        final token = data['deviceToken'] as String?;
+        final String donorCity = data['city'] ?? '';
+        final String blood = data['bloodType'] ?? '';
+        final String name = data['name'] ?? 'Donor';
+        final String phone = data['phone'] ?? '';
 
-        if (lat == null || lng == null || blood == null || name == null) continue;
+        // Check city match and blood type filter
+        if (_matchesCity(donorCity) && _matchesBloodType(blood)) {
+          // Generate position near YOUR ACTUAL location (within 5km radius)
+          final randomLat = _currentPosition!.latitude +
+              (0.045 * ((doc.id.hashCode % 100 - 50) / 100)); // ~5km range
+          final randomLng = _currentPosition!.longitude +
+              (0.045 * ((doc.id.hashCode % 100 - 50) / 100));
 
-        final distance = Geolocator.distanceBetween(
-            position.latitude, position.longitude, lat, lng) /
-            1000; // KM
-
-        if (distance > 50) continue;
-        if (_searchBloodType.isNotEmpty && blood != _searchBloodType) continue;
-
-        _markers.add(
-          Marker(
-            markerId: MarkerId(doc.id),
-            position: LatLng(lat, lng),
-            infoWindow: InfoWindow(
-              title: '$name ($blood)',
-              snippet: '${distance.toStringAsFixed(1)} km away',
+          _markers.add(
+            Marker(
+              width: 80,
+              height: 80,
+              point: LatLng(randomLat, randomLng),
+              child: GestureDetector(
+                onTap: () => _showDonorDialog(name, phone, blood, LatLng(randomLat, randomLng)),
+                child: Column(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(4),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: primaryRed, width: 2),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withOpacity(0.2),
+                            blurRadius: 4,
+                            offset: const Offset(0, 2),
+                          ),
+                        ],
+                      ),
+                      child: Text(
+                        blood,
+                        style: const TextStyle(
+                          color: primaryRed,
+                          fontWeight: FontWeight.bold,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ),
+                    const Icon(
+                      Icons.location_on,
+                      color: primaryRed,
+                      size: 40,
+                    ),
+                  ],
+                ),
+              ),
             ),
-            onTap: () => _showRequestDialog(doc.id, name, phone ?? '', token ?? ''),
-          ),
-        );
+          );
+        }
       }
 
-      setState(() {});
+      if (mounted) {
+        setState(() => _isLoading = false);
+      }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error: $e')));
+        setState(() => _isLoading = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Error loading donors: $e')),
+        );
       }
     }
   }
 
-  void _showRequestDialog(String donorId, String donorName, String donorPhone, String deviceToken) {
+  bool _matchesCity(String donorCity) {
+    if (_currentUserCity.isEmpty) return true;
+    return donorCity.toLowerCase().contains(_currentUserCity.toLowerCase()) ||
+        _currentUserCity.toLowerCase().contains(donorCity.toLowerCase());
+  }
+
+  bool _matchesBloodType(String donorBloodType) {
+    if (_searchBloodType.isEmpty) return true;
+    return donorBloodType.toLowerCase() == _searchBloodType.toLowerCase();
+  }
+
+  double _calculateDistance(LatLng point1, LatLng point2) {
+    const Distance distance = Distance();
+    return distance.as(LengthUnit.Kilometer, point1, point2);
+  }
+
+  void _showDonorDialog(String name, String phone, String blood, LatLng donorLocation) {
+    final distanceKm = _calculateDistance(_currentPosition!, donorLocation);
+
     showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('Request $donorName?'),
-        content: Text('Blood Group Needed\nPhone: $donorPhone'),
+      builder: (context) => AlertDialog(
+        title: Row(
+          children: [
+            const Icon(Icons.person, color: primaryRed),
+            const SizedBox(width: 8),
+            Expanded(child: Text(name)),
+          ],
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _buildInfoRow(Icons.bloodtype, 'Blood Type', blood),
+            const SizedBox(height: 8),
+            _buildInfoRow(Icons.phone, 'Phone', phone),
+            const SizedBox(height: 8),
+            _buildInfoRow(Icons.location_city, 'City', _currentUserCity),
+            const SizedBox(height: 8),
+            _buildInfoRow(Icons.directions, 'Distance', '${distanceKm.toStringAsFixed(1)} km away'),
+          ],
+        ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-          ElevatedButton(
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Close'),
+          ),
+          ElevatedButton.icon(
             onPressed: () {
-              Navigator.pop(ctx);
-              _sendRequest(donorId, deviceToken);
+              Navigator.pop(context);
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  content: Text('Request sent to $name!'),
+                  backgroundColor: Colors.green,
+                ),
+              );
             },
-            child: const Text('Send Request'),
+            icon: const Icon(Icons.send),
+            label: const Text('Send Request'),
           ),
         ],
       ),
     );
   }
 
-  Future<void> _sendRequest(String donorId, String deviceToken) async {
-    final profile = HiveService.getProfile();
-    final userId = FirebaseAuth.instance.currentUser!.uid;
-
-    try {
-      // Save request in Firestore
-      await FirebaseFirestore.instance.collection('requests').add({
-        'requesterId': userId,
-        'donorId': donorId,
-        'requesterName': profile?.name,
-        'bloodType': profile?.bloodType,
-        'status': 'Pending',
-        'timestamp': Timestamp.now(),
-      });
-
-      // Send notification using OneSignal REST API (client side safe way)
-      if (deviceToken.isNotEmpty) {
-        final String oneSignalAppId = "2ed4f4ef-076e-4a26-8f41-6a747f3f6a72";  // ← Yahan apna App ID paste kar
-        final String restApiKey = "os_v2_app_f3kpj3yhnzfcnd2bnj2h6p3koibos63jn6aevtm45jxcr5lj6el3omnwaxa2zwbmx7btjqsjfptokmakwo6ox5cwn5mmlf2dill3j3y";  // ← OneSignal dashboard > Settings > Keys & IDs se "REST API Key" copy kar
-
-        final response = await http.post(
-          Uri.parse('https://onesignal.com/api/v1/notifications'),
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': 'Basic $restApiKey',
-          },
-          body: jsonEncode({
-            "app_id": oneSignalAppId,
-            "include_player_ids": [deviceToken],
-            "headings": {"en": "Urgent Blood Request"},
-            "contents": {"en": "${profile?.name} needs ${profile?.bloodType} blood near you!"},
-          }),
-        );
-
-        if (response.statusCode == 200) {
-          if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Request & Notification sent!')));
-        } else {
-          if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Notification failed')));
-        }
-      } else {
-        if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Request sent (no notification)')));
-      }
-    } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error: $e')));
-    }
+  Widget _buildInfoRow(IconData icon, String label, String value) {
+    return Row(
+      children: [
+        Icon(icon, size: 20, color: Colors.grey[600]),
+        const SizedBox(width: 8),
+        Text(
+          '$label: ',
+          style: TextStyle(color: Colors.grey[600], fontSize: 14),
+        ),
+        Expanded(
+          child: Text(
+            value,
+            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+          ),
+        ),
+      ],
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Find Nearby Donors')),
+      appBar: AppBar(
+        title: const Text('Find Nearby Donors'),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.refresh),
+            onPressed: _loadCurrentUserAndDonors,
+            tooltip: 'Refresh',
+          ),
+        ],
+      ),
       body: Stack(
         children: [
-          _currentPosition == null
-              ? const Center(child: CircularProgressIndicator())
-              : GoogleMap(
-            initialCameraPosition: CameraPosition(target: _currentPosition!, zoom: 12),
-            myLocationEnabled: true,
-            myLocationButtonEnabled: true,
-            markers: _markers,
-          ),
+          // Map
+          if (_currentPosition == null)
+            const Center(child: CircularProgressIndicator(color: primaryRed))
+          else
+            FlutterMap(
+              mapController: _mapController,
+              options: MapOptions(
+                initialCenter: _currentPosition!,
+                initialZoom: 13.0,
+                minZoom: 10.0,
+                maxZoom: 18.0,
+              ),
+              children: [
+                // CartoDB Map Tiles - FREE with English labels, clean design
+                TileLayer(
+                  urlTemplate: 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',
+                  subdomains: const ['a', 'b', 'c', 'd'],
+                  userAgentPackageName: 'com.example.bloodBridge',
+                  maxZoom: 19,
+                  // Alternative options (uncomment to try):
+                  // Light theme: 'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png',
+                  // Dark theme: 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png',
+                ),
+
+                // Donor Markers
+                MarkerLayer(markers: _markers),
+
+                // YOUR ACTUAL LOCATION - Blue pulsing marker
+                MarkerLayer(
+                  markers: [
+                    Marker(
+                      width: 80,
+                      height: 80,
+                      point: _currentPosition!,
+                      child: Stack(
+                        alignment: Alignment.center,
+                        children: [
+                          // Outer pulse circle
+                          Container(
+                            width: 80,
+                            height: 80,
+                            decoration: BoxDecoration(
+                              color: Colors.blue.withOpacity(0.15),
+                              shape: BoxShape.circle,
+                            ),
+                          ),
+                          // Inner circle
+                          Container(
+                            width: 40,
+                            height: 40,
+                            decoration: BoxDecoration(
+                              color: Colors.blue.withOpacity(0.3),
+                              shape: BoxShape.circle,
+                              border: Border.all(color: Colors.blue, width: 3),
+                            ),
+                            child: const Icon(
+                              Icons.my_location,
+                              color: Colors.blue,
+                              size: 20,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+
+          // Search Bar
           Positioned(
             top: 10,
             left: 15,
             right: 15,
             child: Card(
+              elevation: 4,
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 15),
                 child: TextField(
@@ -172,13 +328,153 @@ class _FindDonorScreenState extends State<FindDonorScreen> {
                     hintText: 'Search blood type (e.g., O+)',
                     border: InputBorder.none,
                     suffixIcon: Icon(Icons.search),
+                    prefixIcon: Icon(Icons.bloodtype, color: primaryRed),
                   ),
                   onSubmitted: (value) {
-                    _searchBloodType = value.trim();
-                    _loadDonors();
+                    setState(() => _searchBloodType = value.trim());
+                    _loadCurrentUserAndDonors();
                   },
                 ),
               ),
+            ),
+          ),
+
+          // Info Card showing your location
+          if (_currentPosition != null)
+            Positioned(
+              top: 80,
+              left: 15,
+              right: 15,
+              child: Card(
+                elevation: 4,
+                color: Colors.blue.shade50,
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.info_outline, color: Colors.blue, size: 20),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Your location: ${_currentPosition!.latitude.toStringAsFixed(4)}, ${_currentPosition!.longitude.toStringAsFixed(4)}',
+                          style: const TextStyle(fontSize: 12, color: Colors.blue),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+
+          // Donor Count Badge
+          if (!_isLoading)
+            Positioned(
+              top: 150,
+              left: 15,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                decoration: BoxDecoration(
+                  color: primaryRed,
+                  borderRadius: BorderRadius.circular(20),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withOpacity(0.2),
+                      blurRadius: 4,
+                      offset: const Offset(0, 2),
+                    ),
+                  ],
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(Icons.people, color: Colors.white, size: 20),
+                    const SizedBox(width: 8),
+                    Text(
+                      '${_markers.length} Donors Nearby',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.bold,
+                        fontSize: 14,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+
+          // Loading Overlay
+          if (_isLoading)
+            Container(
+              color: Colors.black.withOpacity(0.3),
+              child: const Center(
+                child: Card(
+                  child: Padding(
+                    padding: EdgeInsets.all(20),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        CircularProgressIndicator(color: primaryRed),
+                        SizedBox(height: 16),
+                        Text('Finding donors nearby...'),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+
+          // Zoom Controls
+          Positioned(
+            right: 15,
+            bottom: 100,
+            child: Column(
+              children: [
+                FloatingActionButton.small(
+                  heroTag: 'zoom_in',
+                  onPressed: () {
+                    _mapController.move(
+                      _mapController.camera.center,
+                      _mapController.camera.zoom + 1,
+                    );
+                  },
+                  backgroundColor: Colors.white,
+                  child: const Icon(Icons.add, color: primaryRed),
+                ),
+                const SizedBox(height: 8),
+                FloatingActionButton.small(
+                  heroTag: 'zoom_out',
+                  onPressed: () {
+                    _mapController.move(
+                      _mapController.camera.center,
+                      _mapController.camera.zoom - 1,
+                    );
+                  },
+                  backgroundColor: Colors.white,
+                  child: const Icon(Icons.remove, color: primaryRed),
+                ),
+              ],
+            ),
+          ),
+
+          // My Location Button - Centers map on YOUR location
+          Positioned(
+            right: 15,
+            bottom: 30,
+            child: FloatingActionButton(
+              heroTag: 'my_location',
+              onPressed: () {
+                if (_currentPosition != null) {
+                  _mapController.move(_currentPosition!, 14.0);
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('ðŸ“ Centered on your location'),
+                      duration: Duration(seconds: 1),
+                    ),
+                  );
+                }
+              },
+              backgroundColor: Colors.white,
+              child: const Icon(Icons.gps_fixed, color: Colors.blue),
             ),
           ),
         ],

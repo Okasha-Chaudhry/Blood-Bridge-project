@@ -1,38 +1,54 @@
-import 'package:hive_flutter/hive_flutter.dart';
 import 'package:blood_bridge/models/user_profile.dart';
+import 'package:hive_flutter/hive_flutter.dart';
 
 class HiveService {
-  static const String _profileBox = 'user_profile_box';
-  static const String _profileKey = 'current_user_profile';
-  static late Box _box;  // Static box for app-wide access
+  static const String _userBoxName = 'userProfileBox';
+  static Box<Map>? _userBox;
 
-  // Initialize Hive and open box (call in main.dart)
+  // Initialize Hive
   static Future<void> init() async {
     await Hive.initFlutter();
-    _box = await Hive.openBox(_profileBox);
+    _userBox = await Hive.openBox<Map>(_userBoxName);
   }
 
   // Save user profile locally
-  static Future<void> saveProfile(UserProfile profile) async {
-    await _box.put(_profileKey, profile.toMap());
+  static Future<void> saveUserProfile(UserProfile profile) async {
+    if (_userBox == null) await init();
+    await _userBox!.put('currentUser', profile.toMap());
   }
 
-  // Get saved profile
-  static UserProfile? getProfile() {
-    final data = _box.get(_profileKey);
-    if (data != null && data is Map) {
-      return UserProfile.fromMap(Map<String, dynamic>.from(data as Map));
-    }
-    return null;
+  // Get user profile from local storage
+  static UserProfile? getUserProfile() {
+    if (_userBox == null) return null;
+    final data = _userBox!.get('currentUser');
+    if (data == null) return null;
+    return UserProfile.fromMap(Map<String, dynamic>.from(data));
   }
 
-  // Check if profile exists
-  static bool hasProfile() {
-    return _box.containsKey(_profileKey);
+  // Clear user profile (on logout)
+  static Future<void> clearUserProfile() async {
+    if (_userBox == null) await init();
+    await _userBox!.delete('currentUser');
   }
 
-  // Delete profile (for logout)
-  static Future<void> clearProfile() async {
-    await _box.delete(_profileKey);
+  // Check if profile exists locally
+  static bool hasLocalProfile() {
+    if (_userBox == null) return false;
+    return _userBox!.containsKey('currentUser');
+  }
+
+  // Update specific field
+  static Future<void> updateField(String key, dynamic value) async {
+    final profile = getUserProfile();
+    if (profile == null) return;
+
+    final profileMap = profile.toMap();
+    profileMap[key] = value;
+    await _userBox!.put('currentUser', profileMap);
+  }
+
+  // Close Hive box
+  static Future<void> close() async {
+    await _userBox?.close();
   }
 }

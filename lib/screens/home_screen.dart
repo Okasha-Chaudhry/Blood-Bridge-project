@@ -3,7 +3,6 @@ import 'package:blood_bridge/screens/donor_profile_screen.dart';
 import 'package:blood_bridge/screens/find_donor_screen.dart';
 import 'package:blood_bridge/screens/my_requests_screen.dart';
 import 'package:blood_bridge/screens/request_blood_screen.dart';
-import 'package:blood_bridge/services/hive_service.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
@@ -13,8 +12,7 @@ class HomeScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final user = FirebaseAuth.instance.currentUser!;
-    final profile = HiveService.getProfile();
-    final displayName = profile?.name ?? user.displayName ?? user.email?.split('@')[0] ?? 'User';
+    final displayName = user.displayName ?? user.email?.split('@')[0] ?? 'User';
 
     return Scaffold(
       appBar: AppBar(
@@ -24,7 +22,6 @@ class HomeScreen extends StatelessWidget {
             icon: const Icon(Icons.logout),
             onPressed: () async {
               await FirebaseAuth.instance.signOut();
-              await HiveService.clearProfile();  // Clear local profile to force setup on next login
             },
           ),
         ],
@@ -41,11 +38,9 @@ class HomeScreen extends StatelessWidget {
             const SizedBox(height: 8),
             const Text(
               'Save lives with just a tap',
-              style: TextStyle(fontSize: 16, color: Colors.grey),
+              style: const TextStyle(fontSize: 16, color: Colors.grey),
             ),
             const SizedBox(height: 40),
-
-            // Quick Actions
             Expanded(
               child: GridView.count(
                 crossAxisCount: 2,

@@ -1,1 +1,39 @@
-{"flutter":{"platforms":{"android":{"default":{"projectId":"bloodbridge-2c5ad","appId":"1:890961665958:android:7fbb12630f1bec6a2ff967","fileOutput":"android/app/google-services.json"}},"dart":{"lib/firebase_options.dart":{"projectId":"bloodbridge-2c5ad","configurations":{"android":"1:890961665958:android:7fbb12630f1bec6a2ff967","ios":"1:890961665958:ios:7df77b7989d4724b2ff967"}}}}}}
+{
+  "flutter": {
+    "platforms": {
+      "android": {
+        "default": {
+          "projectId": "bloodbridge-2c5ad",
+          "appId": "1:890961665958:android:7fbb12630f1bec6a2ff967",
+          "fileOutput": "android/app/google-services.json"
+        }
+      },
+      "dart": {
+        "lib/firebase_options.dart": {
+          "projectId": "bloodbridge-2c5ad",
+          "configurations": {
+            "android": "1:890961665958:android:7fbb12630f1bec6a2ff967",
+            "ios": "1:890961665958:ios:7df77b7989d4724b2ff967"
+          }
+        }
+      }
+    }
+  },
+  "functions": [
+    {
+      "source": "functions",
+      "codebase": "default",
+      "disallowLegacyRuntimeConfig": true,
+      "ignore": [
+        "node_modules",
+        ".git",
+        "firebase-debug.log",
+        "firebase-debug.*.log",
+        "*.local"
+      ],
+      "predeploy": [
+        "npm --prefix \"$RESOURCE_DIR\" run lint"
+      ]
+    }
+  ]
+}

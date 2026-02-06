@@ -7,54 +7,72 @@ class MyRequestsScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final userId = FirebaseAuth.instance.currentUser?.uid;
+    final user = FirebaseAuth.instance.currentUser;
 
-    if (userId == null) {
+    if (user == null) {
       return Scaffold(
-        appBar: AppBar(title: const Text('My Blood Requests')),
-        body: const Center(child: Text('Please login to see requests')),
+        appBar: AppBar(title: const Text('My Requests')),
+        body: const Center(child: Text('Please login to view requests')),
       );
     }
 
+    final userId = user.uid;
+
     return Scaffold(
-      appBar: AppBar(title: const Text('My Blood Requests')),
+      appBar: AppBar(title: const Text('My Requests')),
       body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
         stream: FirebaseFirestore.instance
             .collection('requests')
-            .where('requesterId', isEqualTo: userId)  // ya 'donorId' agar donor ke liye
+            .where('requesterId', isEqualTo: userId)  // Exact field name match
+            .orderBy('timestamp', descending: true)
             .snapshots(),
         builder: (context, snapshot) {
+          // Debug: Print error if any
           if (snapshot.hasError) {
-            return Center(child: Text('Error: ${snapshot.error}'));
+            print('Firestore Error: ${snapshot.error}');
+            return Center(child: Text('Error loading requests: ${snapshot.error}'));
           }
 
           if (snapshot.connectionState == ConnectionState.waiting) {
             return const Center(child: CircularProgressIndicator());
           }
 
-          final docs = snapshot.data!.docs;
-
-          if (docs.isEmpty) {
-            return const Center(child: Text('No requests yet'));
+          if (!snapshot.hasData || snapshot.data!.docs.isEmpty) {
+            return const Center(child: Text('No requests yet. Create one from Home!'));
           }
+
+          final requests = snapshot.data!.docs;
 
           return ListView.builder(
             padding: const EdgeInsets.all(16),
-            itemCount: docs.length,
+            itemCount: requests.length,
             itemBuilder: (context, index) {
-              final data = docs[index].data();  // Already Map<String, dynamic>
-              final bloodType = data['bloodType'] ?? 'Unknown';
-              final status = data['status'] ?? 'Pending';
-              final requesterName = data['requesterName'] ?? 'Someone';
+              final data = requests[index].data();
+              final requestId = requests[index].id;
 
               return Card(
                 margin: const EdgeInsets.only(bottom: 12),
                 child: ListTile(
-                  title: Text('Need $bloodType Blood'),
-                  subtitle: Text('From: $requesterName'),
-                  trailing: Chip(
-                    label: Text(status),
-                    backgroundColor: status == 'Pending' ? Colors.orange[100] : Colors.green[100],
+                  title: Text('Need ${data['bloodType'] ?? 'Unknown'} Blood', style: const TextStyle(fontWeight: FontWeight.bold)),
+                  subtitle: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Hospital: ${data['hospital'] ?? 'Not specified'}'),
+                      Text('Notes: ${data['notes'] ?? 'None'}'),
+                      Text('Urgent: ${data['isUrgent'] == true ? 'Yes' : 'No'}'),
+                      Text('Status: ${data['status'] ?? 'Pending'}'),
+                    ],
+                  ),
+                  trailing: IconButton(
+                    icon: const Icon(Icons.delete, color: Colors.red),
+                    onPressed: () async {
+                      try {
+                        await FirebaseFirestore.instance.collection('requests').doc(requestId).delete();
+                        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Request deleted')));
+                      } catch (e) {
+                        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Delete failed: $e')));
+                      }
+                    },
                   ),
                 ),
               );
