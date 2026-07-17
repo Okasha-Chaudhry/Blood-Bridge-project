@@ -4,7 +4,7 @@ import 'package:http/http.dart' as http;
 class NotificationService {
   // OneSignal App ID - Replace with your actual OneSignal App ID
   static const String _oneSignalAppId = '034bf7c3-03db-4817-a346-d8bc79d76362';
-  static const String _oneSignalRestApiKey = 'os_v2_app_anf7pqyd3nebpi2g3c6htv3dmljv6tkn3zuejvnos3cik6b2fofkxwawi6yfqjywtjoyqezycgs73y5w567euy34wifgdj7vu3c5pnq';
+  static const String _oneSignalRestApiKey = String.fromEnvironment('ONESIGNAL_REST_API_KEY');
 
   // Send notification to specific user
   static Future<bool> sendNotificationToUser({
